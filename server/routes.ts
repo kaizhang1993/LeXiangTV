@@ -69,12 +69,16 @@ export function createApp(): Express {
     });
   });
 
-  app.put('/api/settings', (req, res) => {
-    const patch = req.body as Partial<AppSettings>;
+  const updateSettings = (req: Request, res: Response) => {
+    const patch = (req.body ?? {}) as Partial<AppSettings>;
     const next = saveSettings(patch);
+    console.log(`[settings] 已保存 defaultRoot=${next.defaultRoot} defaultSubdir=${JSON.stringify(next.defaultSubdir)}`);
     void loadSites(true).catch(() => undefined);
     res.json(next);
-  });
+  };
+  // PUT 保留兼容；飞牛统一网关对 PUT 转发不可靠（会返回 200 文本），前端改用 POST
+  app.put('/api/settings', updateSettings);
+  app.post('/api/settings', updateSettings);
 
   app.get('/api/presets', (_req, res) => {
     res.json({ presets: getPresets() });
@@ -343,11 +347,14 @@ export function createApp(): Express {
     res.json({ ok: true });
   });
 
-  app.delete('/api/tasks/:id', async (req, res) => {
+  const deleteTaskHandler = async (req: Request, res: Response) => {
     const deleteFile = String(req.query.file ?? '') === '1';
-    await deleteTask(req.params.id, deleteFile);
+    await deleteTask(String(req.params.id), deleteFile);
     res.json({ ok: true });
-  });
+  };
+  app.delete('/api/tasks/:id', deleteTaskHandler);
+  // 同上的网关兼容：DELETE 不可靠，前端改用 POST 别名
+  app.post('/api/tasks/:id/delete', deleteTaskHandler);
 
   app.get('/api/fs', async (req, res) => {
     const root = String(req.query.root ?? ROOTS[0] ?? '');

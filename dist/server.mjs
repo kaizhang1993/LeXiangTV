@@ -24796,7 +24796,6 @@ var settings = defaultSettings();
 var tasks = [];
 var tasksDirty = false;
 var tasksTimer = null;
-var saveSettingsTimer = null;
 function initStore() {
   ensureBaseDirs();
   try {
@@ -24870,14 +24869,17 @@ function clamp(n, min, max) {
 }
 function saveSettings(patch) {
   settings = normalizeSettings({ ...settings, ...patch });
-  if (saveSettingsTimer) clearTimeout(saveSettingsTimer);
-  saveSettingsTimer = setTimeout(writeSettingsNow, 200);
+  writeSettingsNow();
   return settings;
 }
 function writeSettingsNow() {
   try {
     fs2.mkdirSync(DATA_DIR, { recursive: true });
     fs2.writeFileSync(configPath, JSON.stringify(settings, null, 2), "utf-8");
+    try {
+      fs2.chmodSync(configPath, 420);
+    } catch {
+    }
   } catch (err) {
     console.error("[store] \u4FDD\u5B58\u914D\u7F6E\u5931\u8D25", err);
   }
@@ -26826,12 +26828,15 @@ function createApp() {
       }
     });
   });
-  app2.put("/api/settings", (req, res) => {
-    const patch = req.body;
+  const updateSettings = (req, res) => {
+    const patch = req.body ?? {};
     const next = saveSettings(patch);
+    console.log(`[settings] \u5DF2\u4FDD\u5B58 defaultRoot=${next.defaultRoot} defaultSubdir=${JSON.stringify(next.defaultSubdir)}`);
     void loadSites(true).catch(() => void 0);
     res.json(next);
-  });
+  };
+  app2.put("/api/settings", updateSettings);
+  app2.post("/api/settings", updateSettings);
   app2.get("/api/presets", (_req, res) => {
     res.json({ presets: getPresets() });
   });
@@ -27073,11 +27078,13 @@ function createApp() {
     await retryTask(req.params.id, Boolean(req.body?.fresh));
     res.json({ ok: true });
   });
-  app2.delete("/api/tasks/:id", async (req, res) => {
+  const deleteTaskHandler = async (req, res) => {
     const deleteFile = String(req.query.file ?? "") === "1";
-    await deleteTask(req.params.id, deleteFile);
+    await deleteTask(String(req.params.id), deleteFile);
     res.json({ ok: true });
-  });
+  };
+  app2.delete("/api/tasks/:id", deleteTaskHandler);
+  app2.post("/api/tasks/:id/delete", deleteTaskHandler);
   app2.get("/api/fs", async (req, res) => {
     const root = String(req.query.root ?? ROOTS[0] ?? "");
     const rel = String(req.query.path ?? "");
